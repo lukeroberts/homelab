@@ -6,46 +6,65 @@ This stack adds Sure while retaining Actual Budget, Wealthfolio, and their exist
 volume names and configuration. Removing the old services or retargeting their
 public URLs is a separate cutover. dTax and other crypto-tax tools are not included.
 
-Sure uses a locally loaded, commit-specific MCP-fix overlay of upstream
-`0.7.5-hotfix.2` for both web and Sidekiq, PostgreSQL 16, and Redis 8.2. Images are
-version-pinned, and Watchtower is explicitly disabled for the Sure services.
-The web entrypoint prepares the database; the worker waits for
-web health before starting. `/up` is a boot/liveness check, not proof that banking
-connections or background imports work.
+Sure uses the official `ghcr.io/we-promise/sure:2026.11.30` image for both web
+and Sidekiq, PostgreSQL 16, and Redis 8.2. Images are version-pinned, and Watchtower
+is explicitly disabled for the Sure services. The web entrypoint prepares the
+database; the worker waits for web health before starting. `/up` is a boot/liveness
+check, not proof that banking connections or background imports work.
 
-### MCP current-holdings overlay
+### Official MCP current-holdings fix and release upgrade
 
-The Sure image `sure-mcp:0.7.5-hotfix.2-8858b8ff8fef` replaces only
-`app/models/assistant/function/get_holdings.rb`. It fixes closed positions being
-revived by MCP, honors the native provider-snapshot selection, and repairs the
-ticker filter. No dependencies, assets, database migrations, or financial records
-are changed by the overlay. Source and regression tests:
+[Sure v2026.11.30](https://github.com/we-promise/sure/releases/tag/v2026.11.30)
+(compatibility alias v0.7.7) includes upstream
+[PR #5034](https://github.com/we-promise/sure/pull/5034), which resolves
+[issue #4472](https://github.com/we-promise/sure/issues/4472). `get_holdings` now
+uses `Account#current_holdings`, matching the Holdings tab's provider snapshots
+and excluding positions closed by a newer zero-quantity row. The tagged source
+also filters tickers through the joined securities table and converts totals to
+the family's currency; holdings with no exchange rate contribute zero to totals.
 
-https://github.com/lukeroberts/sure/tree/8858b8ff8fefe2a8f35eb922611b635ba1d0c169
+This replaces our local `sure-mcp:0.7.5-hotfix.2-8858b8ff8fef` overlay. Neither
+local image builds nor `pull_policy: never` are needed any more. Both services
+must use the same release. PostgreSQL, Redis, existing encryption/OIDC variables,
+volumes, networks, healthchecks and worker startup ordering remain unchanged.
+No additional Compose compatibility changes are required for the core upgrade.
+Optional upstream backup sidecars and VAPID/browser-push settings are not enabled.
 
-Build or load the image on the target Docker host **before deploying** this stack.
-`pull_policy: never` intentionally avoids registry pulls: this image is locally
-built, not a published registry tag. Reproduce it from the pinned source:
+**Plan a controlled upgrade before merging:**
 
-```sh
-git clone --branch fix/mcp-current-holdings https://github.com/lukeroberts/sure.git
-cd sure
-git checkout 8858b8ff8fefe2a8f35eb922611b635ba1d0c169
-docker build -f Dockerfile.mcp-fix \
-  --build-arg REVISION=8858b8ff8fefe2a8f35eb922611b635ba1d0c169 \
-  --build-arg SOURCE_URL=https://github.com/lukeroberts/sure \
-  -t sure-mcp:0.7.5-hotfix.2-8858b8ff8fef .
-```
+1. The Portainer stack follows the default branch automatically. Arrange a
+   maintenance window and pause unattended stack updates through a separately
+   approved operational change if needed; merging must not race the steps below.
+2. Take a consistent backup of PostgreSQL, uploaded files and configuration; retain
+   `SECRET_KEY_BASE` and all three existing Active Record encryption keys. Test
+   restoration in isolation. Do not regenerate keys as part of this upgrade.
+3. Stop old web and worker processes before migrations so old code cannot write
+   during conversion. The new web entrypoint runs `db:prepare`; start the new
+   worker only after migrations and the encryption checks below are complete.
+   The health-based dependency alone does not enforce the encryption backfill gate.
+4. Review the exact-tag [encryption guide](https://github.com/we-promise/sure/blob/v2026.11.30/docs/hosting/encryption.md)
+   and [Docker guide](https://github.com/we-promise/sure/blob/v2026.11.30/docs/hosting/docker.md).
+   The release expands encrypted fields and uses a versioned completion flag:
+   `ACTIVE_RECORD_ENCRYPTION_SUPPORT_UNENCRYPTED_DATA=false` alone does **not**
+   disable its initial plaintext fallback. Our older local scripts do not set the
+   upstream flag. In an isolated restore first, then during the approved offline
+   upgrade, run the new image's `bin/rails "security:backfill_encryption[100,1]"`
+   (dry run), followed by `bin/rails "security:backfill_encryption[100,0]"` only
+   after review. Require zero failures and a successful write report before
+   resuming traffic or the worker. These are operator-controlled data writes,
+   not actions performed by this repository change. Keep the existing keys.
+5. Normal DB migrations include irreversible conversion of stored Plaid settings
+   to encrypted declared settings where present. Do not skip a failed migration.
+   Validate local login, Authentik OIDC, provider sync, worker jobs, and MCP holdings
+   (closed positions, ticker/account filters, totals and pagination) after startup.
+6. Rollback after migrations requires a compatible pre-upgrade database/storage
+   backup and matching secrets/configuration, not just an old image. Preserve
+   volumes and do not use `down -v`.
 
-The Dockerfile pins the original upstream base-image digest. Do not include runtime
-secrets, storage, database dumps, or financial exports in the build context.
-Deployment remains through the Git-backed Portainer stack. If moving the stack to
-another host, build/load this image there first. Roll back by restoring the original
-`ghcr.io/we-promise/sure:0.7.5-hotfix.2` image references and removing the local-image
-pull policy through Git/Portainer; preserve volumes and encryption keys.
-
-The patch does not address FX conversion of mixed-currency MCP totals or cached
-account-balance-versus-holding valuation discrepancies.
+The intervening v0.7.6 release introduced product-improvement monitoring with an
+opt-out, `POSTHOG_FEEDBACK_ENABLED=false`; this PR leaves that optional policy
+unchanged. Host/CORS allow-lists and browser push are also separate configuration
+choices. Keep the current encryption keys and local break-glass login intact.
 
 ### Before merging / deploying
 

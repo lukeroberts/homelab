@@ -33,8 +33,7 @@ x-sure-env: &sure_env
 
 services:
   sure:
-    image: sure-mcp:0.7.5-hotfix.2-8858b8ff8fef
-    pull_policy: never
+    image: ghcr.io/we-promise/sure:2026.11.30
     labels:
       com.centurylinklabs.watchtower.enable: "false"
     environment: *sure_env
@@ -57,8 +56,7 @@ services:
       - sure-backend
 
   sure-worker:
-    image: sure-mcp:0.7.5-hotfix.2-8858b8ff8fef
-    pull_policy: never
+    image: ghcr.io/we-promise/sure:2026.11.30
     labels:
       com.centurylinklabs.watchtower.enable: "false"
     command: ["bundle", "exec", "sidekiq"]
