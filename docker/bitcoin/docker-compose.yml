@@ -39,7 +39,7 @@ services:
       - backend
   mempool-api:
     container_name: mempool-api
-    image: mempool/backend:v3.3.2
+    image: mempool/backend:v3.3.3
     user: "1000:1000"
     environment:
       PID: 1000
