@@ -176,13 +176,14 @@ services:
   #   #  - 7171:7171
   immich-server:
     container_name: immich-server
-    image: docker.io/altran1502/immich-server:v3.4.3
+    image: docker.io/altran1502/immich-server:v4.0.1
     # extends:
     #   file: hwaccel.transcoding.yml
     #   service: cpu # set to one of [nvenc, quicksync, rkmpp, vaapi, vaapi-wsl] for accelerated transcoding
     volumes:
       # Do not edit the next line. If you want to change the media storage location on your system, edit the value of UPLOAD_LOCATION in the .env file
       - media_share:/mnt/media
+      - immich_server_cache:/cache
       - /etc/localtime:/etc/localtime:ro
     environment:
       - TZ=America/Chicago
@@ -205,7 +206,7 @@ services:
       - backend
   immich-machine-learning:
     container_name: immich-machine-learning
-    image: docker.io/altran1502/immich-machine-learning:v3.4.3
+    image: docker.io/altran1502/immich-machine-learning:v4.0.1
     # extends: # uncomment this section for hardware acceleration - see https://docs.immich.app/features/ml-hardware-acceleration
     #   file: hwaccel.ml.yml
     #   service: cpu # set to one of [armnn, cuda, rocm, openvino, openvino-wsl, rknn] for accelerated inference - use the `-wsl` version for WSL2 where applicable
@@ -278,6 +279,8 @@ volumes:
   #   name: agregarr_data
   immich_db_data:
     name: immich_db_data
+  immich_server_cache:
+    name: immich_server_cache
   immich_model_cache:
     name: immich_model_cache
   media_share:
