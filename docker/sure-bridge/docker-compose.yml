@@ -1,0 +1,69 @@
+services:
+  sure-bridge-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: ${BRIDGE_ADMIN_PASSWORD:?required}
+      BRIDGE_DB_PASSWORD: ${BRIDGE_DB_PASSWORD:?required}
+    volumes:
+      - sure-bridge-postgres:/var/lib/postgresql/data
+    # Portainer's Git checkout is not a host bind-mount path.
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        cat > /docker-entrypoint-initdb.d/01.sql <<'SQL'
+        \getenv app_pass BRIDGE_DB_PASSWORD
+        CREATE ROLE bridge LOGIN PASSWORD :'app_pass';
+        CREATE TABLE reports (
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            created timestamptz NOT NULL DEFAULT now(),
+            summary jsonb NOT NULL
+        );
+        GRANT SELECT, INSERT (summary) ON reports TO bridge;
+        SQL
+        exec docker-entrypoint.sh postgres
+    networks:
+      sure-bridge-internal:
+        aliases: [db]
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+    healthcheck:
+      test: ["CMD","pg_isready","-U","postgres","-h","127.0.0.1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    mem_limit: 384m
+    restart: unless-stopped
+
+  sure-bridge-api:
+    image: ghcr.io/lukeroberts/sure-bridge:b3b6ab4fe138e84cc01d42d8f2f423f1ad1b66eb
+    depends_on:
+      sure-bridge-db: {condition: service_healthy}
+    networks: [frontend, sure-bridge-internal]
+    read_only: true
+    mem_limit: 256m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+    environment:
+      PGPASSWORD: ${BRIDGE_DB_PASSWORD:?required}
+      OIDC_ISSUER: ${OIDC_ISSUER:?required}
+      OIDC_SUBJECT: ${OIDC_SUBJECT:?required}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:?required}
+      OIDC_PUBLIC_KEY: ${OIDC_PUBLIC_KEY:?required}
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+networks:
+  frontend:
+    external: true
+  sure-bridge-internal:
+    internal: true
+
+volumes:
+  sure-bridge-postgres:
