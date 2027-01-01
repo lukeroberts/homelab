@@ -6,8 +6,26 @@ services:
       BRIDGE_DB_PASSWORD: ${BRIDGE_DB_PASSWORD:?required}
     volumes:
       - sure-bridge-postgres:/var/lib/postgresql/data
-      - ./init.sql:/docker-entrypoint-initdb.d/01.sql:ro
-    networks: [sure-bridge-internal]
+    # Portainer's Git checkout is not a host bind-mount path.
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        cat > /docker-entrypoint-initdb.d/01.sql <<'SQL'
+        \getenv app_pass BRIDGE_DB_PASSWORD
+        CREATE ROLE bridge LOGIN PASSWORD :'app_pass';
+        CREATE TABLE reports (
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            created timestamptz NOT NULL DEFAULT now(),
+            summary jsonb NOT NULL
+        );
+        GRANT SELECT, INSERT (summary) ON reports TO bridge;
+        SQL
+        exec docker-entrypoint.sh postgres
+    networks:
+      sure-bridge-internal:
+        aliases: [db]
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
     healthcheck:
       test: ["CMD","pg_isready","-U","postgres","-h","127.0.0.1"]
       interval: 10s
